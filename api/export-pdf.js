@@ -541,17 +541,12 @@ function buildAnswerKeyPdfNodes(answerKey) {
   return nodes;
 }
 
-function buildLessonPdfNodes(les, pageBreakBefore, includeInlineAnswerKey) {
+function buildLessonPdfNodes(les, pageBreakBefore, includeInlineAnswerKey, showLessonNumber) {
   const nodes = [];
   const numStr = String(les.num).padStart(2, '0');
-  nodes.push(
-    makePdfBanner(
-      `Lesson ${numStr}  •  ${les.category}`,
-      `Lesson ${numStr}: ${les.title}`,
-      les.subtitle,
-      pageBreakBefore
-    )
-  );
+  const eyebrow = showLessonNumber ? `Lesson ${numStr}  •  ${les.category}` : les.category;
+  const headingTitle = showLessonNumber ? `Lesson ${numStr}: ${les.title}` : les.title;
+  nodes.push(makePdfBanner(eyebrow, headingTitle, les.subtitle, pageBreakBefore));
 
   for (const b of les.blocks) {
     switch (b.type) {
@@ -784,13 +779,24 @@ export async function generatePdfBuffer(rawText, options = {}) {
 
   lessons.forEach((les, idx) => {
     const breakBefore = meta.includeCover || idx > 0;
-    content.push(...buildLessonPdfNodes(les, breakBefore, meta.answerKeyPlacement === 'inline'));
+    content.push(
+      ...buildLessonPdfNodes(
+        les,
+        breakBefore,
+        meta.answerKeyPlacement === 'inline',
+        meta.showLessonNumber
+      )
+    );
   });
 
   if (meta.answerKeyPlacement === 'end' && lessons.some((l) => l.answerKey.length > 0)) {
+    const akEyebrow =
+      meta.showLessonNumber || lessons.length > 1
+        ? `COMPLETE SOLUTIONS  •  LESSONS 01–${String(lessons.length).padStart(2, '0')}`
+        : 'COMPLETE SOLUTIONS';
     content.push(
       makePdfBanner(
-        `COMPLETE SOLUTIONS  •  LESSONS 01–${String(lessons.length).padStart(2, '0')}`,
+        akEyebrow,
         'Answer Key / Gabarito',
         'Respostas completas de todos os exercícios para consulta e correção.',
         true
@@ -800,41 +806,45 @@ export async function generatePdfBuffer(rawText, options = {}) {
     for (const les of lessons) {
       if (!les.answerKey.length) continue;
       const numStr = String(les.num).padStart(2, '0');
-      content.push({
-        margin: [0, 10, 0, 4],
-        unbreakable: true,
-        table: {
-          widths: ['*'],
-          body: [
-            [
-              {
-                fillColor: C.ICE,
-                margin: [8, 4.5, 8, 4.5],
-                text: [
-                  { text: `Lesson ${numStr}: `, fontSize: 9.8, bold: true, color: C.TEAL },
-                  { text: les.title, fontSize: 9.8, bold: true, color: C.NAVY },
-                ],
-              },
+      if (lessons.length > 1 || meta.showLessonNumber) {
+        content.push({
+          margin: [0, 10, 0, 4],
+          unbreakable: true,
+          table: {
+            widths: ['*'],
+            body: [
+              [
+                {
+                  fillColor: C.ICE,
+                  margin: [8, 4.5, 8, 4.5],
+                  text: [
+                    ...(meta.showLessonNumber
+                      ? [{ text: `Lesson ${numStr}: `, fontSize: 9.8, bold: true, color: C.TEAL }]
+                      : []),
+                    { text: les.title, fontSize: 9.8, bold: true, color: C.NAVY },
+                  ],
+                },
+              ],
             ],
-          ],
-        },
-        layout: {
-          hLineWidth: () => 0,
-          vLineWidth: (i) => (i === 0 ? 2.5 : 0),
-          vLineColor: () => C.TEAL,
-          paddingLeft: () => 0,
-          paddingRight: () => 0,
-          paddingTop: () => 0,
-          paddingBottom: () => 0,
-        },
-      });
+          },
+          layout: {
+            hLineWidth: () => 0,
+            vLineWidth: (i) => (i === 0 ? 2.5 : 0),
+            vLineColor: () => C.TEAL,
+            paddingLeft: () => 0,
+            paddingRight: () => 0,
+            paddingTop: () => 0,
+            paddingBottom: () => 0,
+          },
+        });
+      }
       content.push(...buildAnswerKeyPdfNodes(les.answerKey));
     }
   }
 
   const docDefinition = {
     pageSize: 'A4',
-    pageMargins: [52, 54, 52, 54],
+    pageMargins: meta.includePageHeader ? [52, 54, 52, 54] : [52, 46, 52, 46],
     info: {
       title: `${meta.bookTitle} — ${meta.edition}`,
       author: meta.teacher || 'Apostila Studio',
@@ -846,6 +856,7 @@ export async function generatePdfBuffer(rawText, options = {}) {
       color: C.TEXT,
     },
     header: (currentPage) => {
+      if (!meta.includePageHeader) return null;
       if (meta.includeCover && currentPage === 1) return null;
       return {
         margin: [52, 22, 52, 0],
@@ -863,6 +874,7 @@ export async function generatePdfBuffer(rawText, options = {}) {
       };
     },
     footer: (currentPage, pageCount) => {
+      if (!meta.includePageHeader) return null;
       if (meta.includeCover && currentPage === 1) return null;
       return {
         margin: [52, 12, 52, 0],

@@ -718,17 +718,12 @@ function buildAnswerKeyParagraphs(answerKey) {
   return out;
 }
 
-function buildLessonChildren(les, includeInlineAnswerKey) {
+function buildLessonChildren(les, includeInlineAnswerKey, showLessonNumber) {
   const out = [];
   const numStr = String(les.num).padStart(2, '0');
-  out.push(
-    ...makeBannerParagraphs(
-      `Lesson ${numStr}  •  ${les.category}`,
-      `Lesson ${numStr}: ${les.title}`,
-      les.subtitle,
-      true
-    )
-  );
+  const eyebrow = showLessonNumber ? `Lesson ${numStr}  •  ${les.category}` : les.category;
+  const headingTitle = showLessonNumber ? `Lesson ${numStr}: ${les.title}` : les.title;
+  out.push(...makeBannerParagraphs(eyebrow, headingTitle, les.subtitle, true));
 
   for (const b of les.blocks) {
     switch (b.type) {
@@ -1008,15 +1003,21 @@ export async function generateDocxBuffer(rawText, options = {}) {
     if (meta.includeCover || idx > 0) {
       children.push(new Paragraph({ children: [new PageBreak()] }));
     }
-    children.push(...buildLessonChildren(les, meta.answerKeyPlacement === 'inline'));
+    children.push(
+      ...buildLessonChildren(les, meta.answerKeyPlacement === 'inline', meta.showLessonNumber)
+    );
   });
 
   // Back Answer Key section
   if (meta.answerKeyPlacement === 'end' && lessons.some((l) => l.answerKey.length > 0)) {
     children.push(new Paragraph({ children: [new PageBreak()] }));
+    const akEyebrow =
+      meta.showLessonNumber || lessons.length > 1
+        ? `COMPLETE SOLUTIONS  •  LESSONS 01–${String(lessons.length).padStart(2, '0')}`
+        : 'COMPLETE SOLUTIONS';
     children.push(
       ...makeBannerParagraphs(
-        `COMPLETE SOLUTIONS  •  LESSONS 01–${String(lessons.length).padStart(2, '0')}`,
+        akEyebrow,
         'Answer Key / Gabarito',
         'Respostas completas de todos os exercícios para consulta e correção.',
         true
@@ -1026,25 +1027,29 @@ export async function generateDocxBuffer(rawText, options = {}) {
     for (const les of lessons) {
       if (!les.answerKey.length) continue;
       const numStr = String(les.num).padStart(2, '0');
-      children.push(
-        new Paragraph({
-          heading: HeadingLevel.HEADING_2,
-          keepNext: true,
-          spacing: { before: ptTwip(12), after: ptTwip(4) },
-          indent: { left: cmTwip(0.15) },
-          shading: { type: ShadingType.CLEAR, fill: HEX.ICE },
-          border: {
-            left: { style: BorderStyle.SINGLE, size: 18, space: 8, color: HEX.TEAL },
-            top: { style: BorderStyle.SINGLE, size: 6, space: 3, color: HEX.ICE },
-            bottom: { style: BorderStyle.SINGLE, size: 6, space: 3, color: HEX.ICE },
-            right: { style: BorderStyle.SINGLE, size: 6, space: 4, color: HEX.ICE },
-          },
-          children: [
-            new TextRun({ text: `Lesson ${numStr}: `, font: FONT_MAIN, size: hp(10.5), bold: true, color: HEX.TEAL }),
-            new TextRun({ text: les.title, font: FONT_MAIN, size: hp(10.5), bold: true, color: HEX.NAVY }),
-          ],
-        })
-      );
+      if (lessons.length > 1 || meta.showLessonNumber) {
+        children.push(
+          new Paragraph({
+            heading: HeadingLevel.HEADING_2,
+            keepNext: true,
+            spacing: { before: ptTwip(12), after: ptTwip(4) },
+            indent: { left: cmTwip(0.15) },
+            shading: { type: ShadingType.CLEAR, fill: HEX.ICE },
+            border: {
+              left: { style: BorderStyle.SINGLE, size: 18, space: 8, color: HEX.TEAL },
+              top: { style: BorderStyle.SINGLE, size: 6, space: 3, color: HEX.ICE },
+              bottom: { style: BorderStyle.SINGLE, size: 6, space: 3, color: HEX.ICE },
+              right: { style: BorderStyle.SINGLE, size: 6, space: 4, color: HEX.ICE },
+            },
+            children: [
+              ...(meta.showLessonNumber
+                ? [new TextRun({ text: `Lesson ${numStr}: `, font: FONT_MAIN, size: hp(10.5), bold: true, color: HEX.TEAL })]
+                : []),
+              new TextRun({ text: les.title, font: FONT_MAIN, size: hp(10.5), bold: true, color: HEX.NAVY }),
+            ],
+          })
+        );
+      }
       children.push(...buildAnswerKeyParagraphs(les.answerKey));
     }
   }
@@ -1085,7 +1090,7 @@ export async function generateDocxBuffer(rawText, options = {}) {
     sections: [
       {
         properties: {
-          titlePage: meta.includeCover,
+          titlePage: meta.includeCover && meta.includePageHeader,
           page: {
             size: { width: cmTwip(21.0), height: cmTwip(29.7) },
             margin: {
@@ -1098,8 +1103,12 @@ export async function generateDocxBuffer(rawText, options = {}) {
             },
           },
         },
-        headers: { default: new Header({ children: [headerParagraph] }) },
-        footers: { default: new Footer({ children: [footerParagraph] }) },
+        ...(meta.includePageHeader
+          ? {
+              headers: { default: new Header({ children: [headerParagraph] }) },
+              footers: { default: new Footer({ children: [footerParagraph] }) },
+            }
+          : {}),
         children,
       },
     ],

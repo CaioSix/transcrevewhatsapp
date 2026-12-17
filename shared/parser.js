@@ -312,26 +312,50 @@ function splitRawIntoMessages(rawText) {
 }
 
 function isVocabHeading(s) {
-  const u = s.toUpperCase();
+  const clean = s.replace(/^#+\s*/, '').replace(/^\*+|\*+$/g, '').trim().toUpperCase();
+  const isHeadingLike = s.startsWith('#') || /^\*[^*]+\*$/.test(s);
   return (
-    s.startsWith('#') &&
-    (u.includes('VOCABULARY') ||
-      u.includes('GLOSSARY') ||
-      u.includes('WORD FAMILIES') ||
-      u.includes('WORD FORMATION HIGHLIGHTS'))
+    isHeadingLike &&
+    (clean.startsWith('VOCABULARY') ||
+      clean.startsWith('VOCABULÁRIO') ||
+      clean.startsWith('GLOSSARY') ||
+      clean.startsWith('GLOSSÁRIO') ||
+      clean.includes('WORD FAMILIES') ||
+      clean.includes('WORD FORMATION HIGHLIGHTS'))
   );
 }
 
 function isExerciseContainerHeading(s) {
-  if (!s.startsWith('#')) return false;
+  const isHeadingLike = s.startsWith('#') || /^\*[^*]+\*$/.test(s);
+  if (!isHeadingLike) return false;
   const u = s.replace(/^#+\s*/, '').replace(/^\*+|\*+$/g, '').trim().toUpperCase();
-  return u.startsWith('EXERCISES');
+  return u.startsWith('EXERCISES') || u.startsWith('EXERCÍCIOS');
 }
 
 function isExercisePartHeading(s) {
-  if (!s.startsWith('#')) return false;
+  const isHeadingLike = s.startsWith('#') || /^\*[^*]+\*$/.test(s);
+  if (!isHeadingLike) return false;
   const u = s.replace(/^#+\s*/, '').replace(/^\*+|\*+$/g, '').trim().toUpperCase();
-  return u.startsWith('EXERCISE ') || u.startsWith('PART ');
+  return (
+    u.startsWith('EXERCISE ') ||
+    u.startsWith('EXERCÍCIO ') ||
+    u.startsWith('PART ') ||
+    u.startsWith('PARTE ')
+  );
+}
+
+function isAiIntroLine(s) {
+  const t = s.trim();
+  if (!t) return true;
+  if (t.startsWith('Boa!')) return true;
+  // Common ChatGPT/Claude intro sentences ending with ":" or "!" before the actual lesson
+  if (
+    /^(aqui está|aqui vai|claro!|com certeza|perfeito!|beleza!|pronto!|segue abaixo|ótimo!|certo!|vamos lá)/i.test(t) &&
+    (t.endsWith(':') || t.endsWith('!') || t.endsWith('.'))
+  ) {
+    return true;
+  }
+  return false;
 }
 
 function expandCardItems(items, isVocab) {
@@ -357,14 +381,15 @@ function expandCardItems(items, isVocab) {
 function parseSingleLesson(body, lessonNum) {
   const lines = body.split('\n').map((l) => l.replace(/\s+$/, ''));
 
-  // Strip leading blank or AI greeting
-  while (lines.length && (!lines[0].trim() || lines[0].trim().startsWith('Boa!'))) {
+  // Strip leading blank or AI greeting/intro line (only if there is still content after it)
+  while (lines.length > 1 && isAiIntroLine(lines[0])) {
     lines.shift();
   }
   // Strip trailing blank or AI follow-up prompts
   while (
     lines.length &&
-    (!lines[lines.length - 1].trim() || /^Quer (que |o )/i.test(lines[lines.length - 1].trim()))
+    (!lines[lines.length - 1].trim() ||
+      /^(Quer (que |o )|Se quiser|Posso fazer|Deseja que)/i.test(lines[lines.length - 1].trim()))
   ) {
     lines.pop();
   }
@@ -383,10 +408,16 @@ function parseSingleLesson(body, lessonNum) {
     rest = lines.slice(1);
   }
 
-  // Optional subtitle right after title
+  // Optional subtitle right after title (never swallow exercise/vocab headings!)
   let subtitle = null;
   while (rest.length && !rest[0].trim()) rest.shift();
-  if (rest.length && /^\*[^*]+\*$/.test(rest[0].trim())) {
+  if (
+    rest.length &&
+    /^\*[^*]+\*$/.test(rest[0].trim()) &&
+    !isExercisePartHeading(rest[0].trim()) &&
+    !isExerciseContainerHeading(rest[0].trim()) &&
+    !isVocabHeading(rest[0].trim())
+  ) {
     const cand = rest[0].trim().replace(/^\*+|\*+$/g, '').trim();
     if (!/^paragraph/i.test(cand) && !/^context:/i.test(cand)) {
       subtitle = cand;
@@ -394,10 +425,14 @@ function parseSingleLesson(body, lessonNum) {
     }
   }
 
-  // Split off Answer Key
+  // Split off Answer Key (with or without ### markdown)
   let akIdx = -1;
   for (let i = 0; i < rest.length; i++) {
-    if (/^#{2,4}\s*\*?\s*(ANSWER KEY|GABARITO)/i.test(rest[i].trim())) {
+    const trimmed = rest[i].trim();
+    if (
+      /^#{2,4}\s*\*?\s*(ANSWER KEY|GABARITO)/i.test(trimmed) ||
+      /^\*+\s*(ANSWER KEY|GABARITO)(\s*\/\s*(GABARITO|ANSWER KEY))?\s*:?\*+$/i.test(trimmed)
+    ) {
       akIdx = i;
       break;
     }
@@ -593,8 +628,15 @@ function parseSingleLesson(body, lessonNum) {
     }
 
     // 9. Numbered exercise question (+ multiple choice options)
-    const mQ = inExercises && s.match(/^(\d+)\.\s+(.*)$/);
-    if (mQ) {
+    // Also detect numbered question lists even if no explicit EXERCISE heading appeared yet
+    const mQ = s.match(/^(\d+)\.\s+(.*)$/);
+    const looksLikeQuestionList =
+      mQ &&
+      (inExercises ||
+        (i + 1 < n && (/^[a-d]\)\s+/.test(contentLines[i + 1].trim()) || /^\d+\.\s+/.test(contentLines[i + 1].trim()))) ||
+        (i + 2 < n && /^\d+\.\s+/.test(contentLines[i + 2].trim())));
+    if (looksLikeQuestionList) {
+      if (!inExercises) inExercises = true;
       const qNum = mQ[1];
       const qText = mQ[2];
       let j = i + 1;
@@ -715,7 +757,9 @@ export function parseWorkbook(rawText, options = {}) {
     teacher = '',
     level = 'Intermediate to Advanced',
     answerKeyPlacement = 'end', // 'end' | 'inline'
-    includeCover = true,
+    includeCover = false,
+    includePageHeader = false,
+    showLessonNumber = false,
   } = options;
 
   const chunks = splitRawIntoMessages(rawText || '');
@@ -749,6 +793,8 @@ export function parseWorkbook(rawText, options = {}) {
       level,
       answerKeyPlacement,
       includeCover,
+      includePageHeader,
+      showLessonNumber,
     },
     stats: {
       lessons: lessons.length,

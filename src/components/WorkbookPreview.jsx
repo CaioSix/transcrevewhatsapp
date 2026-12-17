@@ -117,17 +117,23 @@ function AnswerKeyBlock({ items }) {
   );
 }
 
-function LessonView({ lesson, showInlineAnswerKey }) {
+function LessonView({ lesson, showInlineAnswerKey, showLessonNumber }) {
   const numStr = String(lesson.num).padStart(2, '0');
 
   return (
     <article className="doc-lesson">
       <div className="doc-banner">
         <div className="doc-banner-eyebrow">
-          LESSON {numStr} &nbsp;•&nbsp; {lesson.category.toUpperCase()}
+          {showLessonNumber ? (
+            <>
+              LESSON {numStr} &nbsp;•&nbsp; {lesson.category.toUpperCase()}
+            </>
+          ) : (
+            lesson.category.toUpperCase()
+          )}
         </div>
         <h2 className="doc-banner-title">
-          Lesson {numStr}: {lesson.title}
+          {showLessonNumber ? `Lesson ${numStr}: ${lesson.title}` : lesson.title}
         </h2>
         {lesson.subtitle && <div className="doc-banner-subtitle">{lesson.subtitle}</div>}
       </div>
@@ -423,6 +429,7 @@ export default function WorkbookPreview({ workbook, activeTab, previewRef }) {
           key={les.num}
           lesson={les}
           showInlineAnswerKey={meta.answerKeyPlacement === 'inline'}
+          showLessonNumber={meta.showLessonNumber}
         />
       ))}
 
@@ -430,8 +437,14 @@ export default function WorkbookPreview({ workbook, activeTab, previewRef }) {
         <section className="doc-ak-section">
           <div className="doc-banner">
             <div className="doc-banner-eyebrow">
-              COMPLETE SOLUTIONS &nbsp;•&nbsp; LESSONS 01–
-              {String(lessons.length).padStart(2, '0')}
+              {meta.showLessonNumber || lessons.length > 1 ? (
+                <>
+                  COMPLETE SOLUTIONS &nbsp;•&nbsp; LESSONS 01–
+                  {String(lessons.length).padStart(2, '0')}
+                </>
+              ) : (
+                'COMPLETE SOLUTIONS'
+              )}
             </div>
             <h2 className="doc-banner-title">Answer Key / Gabarito</h2>
             <div className="doc-banner-subtitle">
@@ -444,10 +457,14 @@ export default function WorkbookPreview({ workbook, activeTab, previewRef }) {
             const numStr = String(les.num).padStart(2, '0');
             return (
               <div key={les.num} className="doc-ak-lesson">
-                <div className="doc-ak-lesson-header">
-                  <span className="doc-ak-lesson-num">Lesson {numStr}: </span>
-                  <span className="doc-ak-lesson-title">{les.title}</span>
-                </div>
+                {(lessons.length > 1 || meta.showLessonNumber) && (
+                  <div className="doc-ak-lesson-header">
+                    {meta.showLessonNumber && (
+                      <span className="doc-ak-lesson-num">Lesson {numStr}: </span>
+                    )}
+                    <span className="doc-ak-lesson-title">{les.title}</span>
+                  </div>
+                )}
                 <AnswerKeyBlock items={les.answerKey} />
               </div>
             );

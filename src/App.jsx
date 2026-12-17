@@ -22,7 +22,22 @@ export default function App() {
   const [teacher, setTeacher] = useState('');
   const [level, setLevel] = useState('Intermediate to Advanced');
   const [answerKeyPlacement, setAnswerKeyPlacement] = useState('end');
-  const [includeCover, setIncludeCover] = useState(true);
+  const [includeCover, setIncludeCover] = useState(false);
+  const [includePageHeader, setIncludePageHeader] = useState(false);
+  const [showLessonNumber, setShowLessonNumber] = useState(false);
+
+  function applyPreset(mode) {
+    if (mode === 'activity') {
+      setIncludeCover(false);
+      setIncludePageHeader(false);
+      setShowLessonNumber(false);
+      if (activeTab === 'cover') setActiveTab('all');
+    } else {
+      setIncludeCover(true);
+      setIncludePageHeader(true);
+      setShowLessonNumber(true);
+    }
+  }
 
   const [activeTab, setActiveTab] = useState('all');
   const [exportingType, setExportingType] = useState(null); // 'docx' | 'pdf' | null
@@ -40,8 +55,19 @@ export default function App() {
       level: level.trim() || 'Intermediate to Advanced',
       answerKeyPlacement,
       includeCover,
+      includePageHeader,
+      showLessonNumber,
     }),
-    [bookTitle, edition, teacher, level, answerKeyPlacement, includeCover]
+    [
+      bookTitle,
+      edition,
+      teacher,
+      level,
+      answerKeyPlacement,
+      includeCover,
+      includePageHeader,
+      showLessonNumber,
+    ]
   );
 
   const workbook = useMemo(() => parseWorkbook(rawText, options), [rawText, options]);
@@ -76,7 +102,10 @@ export default function App() {
       const blob = await response.blob();
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
-      const safeName = `${options.bookTitle} - ${options.edition}`
+      const safeBase = includeCover
+        ? `${options.bookTitle} - ${options.edition}`
+        : workbook.lessons[0]?.title?.slice(0, 48) || 'atividade';
+      const safeName = safeBase
         .replace(/[^\w\s-]/g, '')
         .trim()
         .replace(/\s+/g, '_');
@@ -238,63 +267,110 @@ export default function App() {
             rows={10}
           />
 
-          {/* Compact Workbook Settings */}
-          <div className="settings-grid">
-            <label className="field">
-              <span>Título da Apostila</span>
-              <input
-                type="text"
-                value={bookTitle}
-                onChange={(e) => setBookTitle(e.target.value)}
-                placeholder="Ex: English Workbook"
-              />
-            </label>
-            <label className="field">
-              <span>Edição / Subtítulo</span>
-              <input
-                type="text"
-                value={edition}
-                onChange={(e) => setEdition(e.target.value)}
-                placeholder="Ex: Complete Edition"
-              />
-            </label>
-            <label className="field">
-              <span>Professor</span>
-              <input
-                type="text"
-                value={teacher}
-                onChange={(e) => setTeacher(e.target.value)}
-                placeholder="Opcional (nome do professor)"
-              />
-            </label>
-            <label className="field">
-              <span>Nível</span>
-              <input
-                type="text"
-                value={level}
-                onChange={(e) => setLevel(e.target.value)}
-                placeholder="Intermediate to Advanced"
-              />
-            </label>
-            <label className="field">
-              <span>Posição do Gabarito</span>
+          {/* Mode & Optional Header Controls */}
+          <div className="mode-bar">
+            <div className="mode-switch">
+              <button
+                type="button"
+                className={`mode-btn ${!includeCover && !includePageHeader && !showLessonNumber ? 'active' : ''}`}
+                onClick={() => applyPreset('activity')}
+              >
+                Atividade / Aula da semana
+              </button>
+              <button
+                type="button"
+                className={`mode-btn ${includeCover && includePageHeader && showLessonNumber ? 'active' : ''}`}
+                onClick={() => applyPreset('book')}
+              >
+                Apostila / Book completo
+              </button>
+            </div>
+
+            <div className="mode-toggles">
+              <label className="field-checkbox">
+                <input
+                  type="checkbox"
+                  checked={includeCover}
+                  onChange={(e) => {
+                    setIncludeCover(e.target.checked);
+                    if (!e.target.checked && activeTab === 'cover') setActiveTab('all');
+                  }}
+                />
+                <span>Capa e sumário</span>
+              </label>
+
+              <label className="field-checkbox">
+                <input
+                  type="checkbox"
+                  checked={includePageHeader}
+                  onChange={(e) => setIncludePageHeader(e.target.checked)}
+                />
+                <span>Cabeçalho e rodapé</span>
+              </label>
+
+              <label className="field-checkbox">
+                <input
+                  type="checkbox"
+                  checked={showLessonNumber}
+                  onChange={(e) => setShowLessonNumber(e.target.checked)}
+                />
+                <span>Numerar (Lesson 01)</span>
+              </label>
+            </div>
+
+            <label className="field field-inline">
+              <span>Gabarito:</span>
               <select
                 value={answerKeyPlacement}
                 onChange={(e) => setAnswerKeyPlacement(e.target.value)}
               >
-                <option value="end">Separado no final da apostila</option>
-                <option value="inline">Logo após cada lição</option>
+                <option value="end">Separado no final</option>
+                <option value="inline">Logo após a atividade</option>
               </select>
             </label>
-            <label className="field field-checkbox">
-              <input
-                type="checkbox"
-                checked={includeCover}
-                onChange={(e) => setIncludeCover(e.target.checked)}
-              />
-              <span>Incluir capa e sumário</span>
-            </label>
           </div>
+
+          {/* Book Metadata Fields (only shown when Cover or Page Header is enabled) */}
+          {(includeCover || includePageHeader) && (
+            <div className="settings-grid">
+              <label className="field">
+                <span>Título da Apostila</span>
+                <input
+                  type="text"
+                  value={bookTitle}
+                  onChange={(e) => setBookTitle(e.target.value)}
+                  placeholder="Ex: English Workbook"
+                />
+              </label>
+              <label className="field">
+                <span>Edição / Subtítulo</span>
+                <input
+                  type="text"
+                  value={edition}
+                  onChange={(e) => setEdition(e.target.value)}
+                  placeholder="Ex: Complete Edition"
+                />
+              </label>
+              <label className="field">
+                <span>Professor</span>
+                <input
+                  type="text"
+                  value={teacher}
+                  onChange={(e) => setTeacher(e.target.value)}
+                  placeholder="Opcional (nome do professor)"
+                />
+              </label>
+              <label className="field">
+                <span>Nível</span>
+                <input
+                  type="text"
+                  value={level}
+                  onChange={(e) => setLevel(e.target.value)}
+                  placeholder="Intermediate to Advanced"
+                />
+              </label>
+            </div>
+          )}
         </section>
 
         {/* Export Buttons Bar */}
